@@ -147,8 +147,9 @@ pub fn build_headers(
                 last,
                 &app.motion,
                 move |this, cx| {
-                    this.processes.table.sort.select(col, col.default_sort_dir());
+                    this.processes.table.sort.toggle(col);
                     cx.notify();
+                    this.processes.table.sort.dir
                 },
                 t,
                 cx,

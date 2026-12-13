@@ -247,6 +247,13 @@ pub fn header_bar(t: Theme, cells: impl IntoIterator<Item = AnyElement>) -> impl
         .children(cells)
 }
 
+fn dir_progress(dir: SortDir) -> f32 {
+    match dir {
+        SortDir::Asc => 0.0,
+        SortDir::Desc => 1.0,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn sort_header_cell(
     label: &'static str,
@@ -257,18 +264,14 @@ pub fn sort_header_cell(
     left_border: bool,
     right_border: bool,
     motion: &Motion,
-    on_click: impl Fn(&mut Tally, &mut Context<Tally>) + 'static,
+    on_click: impl Fn(&mut Tally, &mut Context<Tally>) -> SortDir + 'static,
     t: Theme,
     cx: &mut Context<Tally>,
 ) -> AnyElement {
     let sort_key = motion::key("table_sort_dir", label.as_ptr() as usize as u64);
-    let target = match sort_dir {
-        SortDir::Asc => 0.0,
-        SortDir::Desc => 1.0,
-    };
+    let target = dir_progress(sort_dir);
     let dir_t = motion.get(sort_key, target).clamp(0.0, 1.0);
-    // 0.0 -> 90 deg (FRAC_PI_2) for Asc, 1.0 -> 270 deg (3 * FRAC_PI_2) for Desc
-    let angle = FRAC_PI_2 + dir_t * std::f32::consts::PI;
+    let angle = 3.0 * FRAC_PI_2 - dir_t * std::f32::consts::PI;
 
     div()
         .w(px(width))
@@ -288,8 +291,7 @@ pub fn sort_header_cell(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
                 let prev = this.motion.get(sort_key, target);
-                on_click(this, cx);
-                let next_target = if active { 1.0 - target } else { target };
+                let next_target = dir_progress(on_click(this, cx));
                 let mut motion: Motion = std::mem::take(&mut this.motion);
                 if active {
                     motion.seed(sort_key, prev);

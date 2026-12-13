@@ -109,7 +109,7 @@ pub struct TableSort<S> {
     pub dir: SortDir,
 }
 
-impl<S: Copy + Eq> TableSort<S> {
+impl<S: Copy + Eq + ColumnSpec> TableSort<S> {
     pub const fn new(by: S, dir: SortDir) -> Self {
         Self { by, dir }
     }
@@ -121,5 +121,16 @@ impl<S: Copy + Eq> TableSort<S> {
             self.by = next;
             self.dir = default_dir;
         }
+    }
+
+    pub fn toggle(&mut self, col: S) -> SortDir {
+        if self.by == col {
+            self.dir = self.dir.toggle();
+        } else {
+            self.by = col;
+            self.dir = col.default_sort_dir();
+        }
+
+        self.dir
     }
 }
