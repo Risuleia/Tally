@@ -1,3 +1,4 @@
+use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 
 use gpui::{
@@ -11,11 +12,13 @@ use crate::types::{ColumnSpec, SortDir, TableColumns};
 use crate::ui::components::context_menu::{ContextMenu, MenuEntry};
 use crate::ui::components::icon::icon;
 use crate::ui::components::scrollbars::ScrollLayout;
+use crate::ui::motion::{self, Motion};
 use crate::ui::theme::{HeatLevel, Theme, heat_bg};
 use crate::win::sampler::ProcessStatus;
 
 pub const ROW_H: f32 = 28.0;
 const FALLBACK_ICON: &str = "icons/sdk.svg";
+const SORT_ARROW_ICON: &str = "icons/play_arrow.svg";
 
 #[derive(Clone, Copy, Debug)]
 pub enum ScrollDrag {
@@ -253,19 +256,19 @@ pub fn sort_header_cell(
     align_right: bool,
     left_border: bool,
     right_border: bool,
+    motion: &Motion,
     on_click: impl Fn(&mut Tally, &mut Context<Tally>) + 'static,
     t: Theme,
     cx: &mut Context<Tally>,
 ) -> AnyElement {
-    let text = if active {
-        let arrow = match sort_dir {
-            SortDir::Asc => "^",
-            SortDir::Desc => "v",
-        };
-        format!("{label} {arrow}")
-    } else {
-        label.to_string()
+    let sort_key = motion::key("table_sort_dir", label.as_ptr() as usize as u64);
+    let target = match sort_dir {
+        SortDir::Asc => 0.0,
+        SortDir::Desc => 1.0,
     };
+    let dir_t = motion.get(sort_key, target).clamp(0.0, 1.0);
+    // 0.0 -> 90 deg (FRAC_PI_2) for Asc, 1.0 -> 270 deg (3 * FRAC_PI_2) for Desc
+    let angle = FRAC_PI_2 + dir_t * std::f32::consts::PI;
 
     div()
         .w(px(width))
@@ -274,6 +277,7 @@ pub fn sort_header_cell(
         .px_2()
         .flex()
         .items_center()
+        .gap(px(4.0))
         .text_xs()
         .cursor_pointer()
         .text_color(if active { t.accent } else { t.text_muted })
@@ -283,10 +287,21 @@ pub fn sort_header_cell(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
+                let prev = this.motion.get(sort_key, target);
                 on_click(this, cx);
+                let next_target = if active { 1.0 - target } else { target };
+                let mut motion: Motion = std::mem::take(&mut this.motion);
+                if active {
+                    motion.seed(sort_key, prev);
+                    motion.set(sort_key, next_target, cx);
+                } else {
+                    motion.seed(sort_key, next_target);
+                }
+                this.motion = motion;
             }),
         )
-        .child(text)
+        .child(label)
+        .when(active, |el| el.child(icon(SORT_ARROW_ICON, t.accent).size(16.0).rotate(angle)))
         .into_any_element()
 }
 

@@ -27,10 +27,10 @@ pub enum ProcessColumn {
 
 impl ColumnSpec for ProcessColumn {
     const ALL: &'static [Self] = &[
+        Self::ProcessName,
         Self::Status,
         Self::Publisher,
         Self::Pid,
-        Self::ProcessName,
         Self::CommandLine,
         Self::Cpu,
         Self::Memory,
@@ -145,6 +145,7 @@ pub fn build_headers(
                 numeric,
                 left,
                 last,
+                &app.motion,
                 move |this, cx| {
                     this.processes.table.sort.select(col, col.default_sort_dir());
                     cx.notify();
