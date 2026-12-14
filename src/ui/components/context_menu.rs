@@ -54,10 +54,13 @@ pub fn context_menu_overlay(
             })
             .sum::<f32>();
 
+    let max_h = (vp_h - EDGE_MARGIN * 2.0).max(ITEM_H + MENU_PAD_Y * 2.0);
+    let shown_h = est_h.min(max_h);
+
     let x =
         f32::from(menu.origin.x).clamp(EDGE_MARGIN, (vp_w - MENU_W - EDGE_MARGIN).max(EDGE_MARGIN));
-    let y =
-        f32::from(menu.origin.y).clamp(EDGE_MARGIN, (vp_h - est_h - EDGE_MARGIN).max(EDGE_MARGIN));
+    let y = f32::from(menu.origin.y)
+        .clamp(EDGE_MARGIN, (vp_h - shown_h - EDGE_MARGIN).max(EDGE_MARGIN));
 
     let items: Vec<AnyElement> = menu
         .entries
@@ -179,6 +182,8 @@ pub fn context_menu_overlay(
                 .left(px(x))
                 .top(px(y))
                 .w(px(MENU_W))
+                .max_h(px(max_h))
+                .overflow_y_scroll()
                 .p(px(MENU_PAD_Y))
                 .flex()
                 .flex_col()
