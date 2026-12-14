@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use crate::state::{Page, Tally};
+use crate::ui::components::context_menu::context_menu_overlay;
 use crate::ui::components::folder::{FolderSpec, folder_shape};
 use crate::ui::components::nav;
 use crate::ui::motion;
@@ -34,7 +35,12 @@ impl Render for Tally {
             Page::Startup => startup::notch_width(self, window),
         };
         let mut motion = std::mem::take(&mut self.motion);
-        motion.set_with(FOLDER_NOTCH_KEY, target_notch, motion::Curve::OUT_EXPO.with_duration(140), cx);
+        motion.set_with(
+            FOLDER_NOTCH_KEY,
+            target_notch,
+            motion::Curve::OUT_EXPO.with_duration(140),
+            cx,
+        );
         let notch_w = motion.get(FOLDER_NOTCH_KEY, target_notch).max(0.0);
         self.motion = motion;
 
@@ -43,6 +49,12 @@ impl Render for Tally {
             Page::Performance => performance::render().into_any_element(),
             Page::Startup => startup::render().into_any_element(),
         };
+
+        let menu_overlay = self.context_menu.take().map(|menu| {
+            let el = context_menu_overlay(&menu, t, window, cx);
+            self.context_menu = Some(menu);
+            el
+        });
 
         div()
             .relative()
@@ -53,6 +65,9 @@ impl Render for Tally {
             .text_color(t.text_primary)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 match event.keystroke.key.as_str() {
+                    "escape" if this.context_menu.take().is_some() => {
+                        cx.notify();
+                    }
                     "space" if this.page != Page::Processes || this.search.is_empty() => {
                         this.paused = !this.paused;
                         cx.notify();
@@ -154,22 +169,8 @@ impl Render for Tally {
                         .child(body),
                 ),
             )
-            // .child(
-            //     div()
-            //         .flex()
-            //         .items_center()
-            //         .justify_between()
-            //         .px_3()
-            //         .py_1()
-            //         .text_xs()
-            //         .bg(t.chrome)
-            //         .border_t_1()
-            //         .border_color(t.hairline)
-            //         .text_color(t.text_muted)
-            //         .child(format!("{} processes", self.samples.len()))
-            //         .child(format!("{:?} · bin {:.2} MB", self.theme_mode, self.exe_mb)),
-            // )
             .child(pill)
+            .children(menu_overlay)
     }
 }
 

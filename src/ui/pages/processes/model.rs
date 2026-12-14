@@ -48,8 +48,10 @@ pub fn build_groups(samples: &[ProcessSample], meta_cache: &mut MetaCache) -> Ve
         let image_path = s.exe_path.clone().unwrap_or_default();
         let win_aumid = windows.get(&s.pid).and_then(|w| w.aumid.as_deref());
         let meta = match win_aumid {
-            Some(aumid) => meta_cache.get_or_resolve_packaged(&image_path, &s.name, Some(aumid)),
-            None => meta_cache.get_or_resolve_for_pid(s.pid, &image_path, &s.name),
+            Some(aumid) => {
+                meta_cache.get_or_resolve_packaged(&image_path, &s.exe_name, Some(aumid))
+            }
+            None => meta_cache.get_or_resolve_for_pid(s.pid, &image_path, &s.exe_name),
         };
         let cat =
             classify_process(s.pid, &image_path, meta.publisher.as_deref(), &sys_root, &windows);
@@ -61,20 +63,23 @@ pub fn build_groups(samples: &[ProcessSample], meta_cache: &mut MetaCache) -> Ve
         let leaf = ProcessLeaf {
             pid: s.pid,
             label,
-            exe_name: s.name.clone(),
+            exe_name: s.exe_name.clone(),
             image_path,
             publisher: meta.publisher,
             command_line: s.command_line.clone(),
             icon: meta.icon,
             status: s.status,
             cpu_pct: s.cpu_pct,
-            memory_bytes: s.private_bytes,
+            memory_bytes: s.memory_bytes,
             gpu_pct: s.gpu_pct,
             gpu_engine: s.gpu_engine.clone(),
             disk_bps: s.disk_bps,
             net_bps: s.net_bps,
             power_usage: s.power_usage,
             power_trend: s.power_trend,
+            power_trend_score: s.power_trend_score,
+            power_history: s.power_history,
+            ports: s.ports.clone(),
         };
         items.push((leaf, meta.display_name, cat));
     }
@@ -269,8 +274,14 @@ pub fn sort_group_indices(
                 apply_dir((ga.power_usage as u8).cmp(&(gb.power_usage as u8)), sort.dir)
             }
             ProcessColumn::PowerTrend => {
-                apply_dir((ga.power_trend as u8).cmp(&(gb.power_trend as u8)), sort.dir)
+                apply_dir(ga.power_trend_score.total_cmp(&gb.power_trend_score), sort.dir)
             }
+            ProcessColumn::Port => cmp_opt(
+                ga.ports.first().map(|p| p.socket.local_port),
+                gb.ports.first().map(|p| p.socket.local_port),
+                sort.dir,
+                |a, b| a.cmp(&b),
+            ),
         };
         ord.then_with(|| {
             ga.display_name.to_ascii_lowercase().cmp(&gb.display_name.to_ascii_lowercase())

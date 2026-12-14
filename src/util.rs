@@ -1,3 +1,5 @@
+use gpui::{Pixels, Point, point};
+
 pub fn fmt_bytes(bytes: u64) -> String {
     const KIB: f64 = 1024.0;
     const MIB: f64 = KIB * 1024.0;
@@ -27,4 +29,19 @@ pub fn fmt_net_bps(bytes_per_sec: u64) -> String {
     } else {
         "0 Mbps".to_owned()
     }
+}
+
+pub fn catmull_rom_to_cubic(
+    p0: Point<Pixels>,
+    p1: Point<Pixels>,
+    p2: Point<Pixels>,
+    p3: Point<Pixels>,
+    min_y: Pixels,
+    max_y: Pixels,
+) -> (Point<Pixels>, Point<Pixels>) {
+    let c1x = p1.x + (p2.x - p0.x) / 6.0;
+    let c1y = (p1.y + (p2.y - p0.y) / 6.0).clamp(min_y, max_y);
+    let c2x = p2.x - (p3.x - p1.x) / 6.0;
+    let c2y = (p2.y - (p3.y - p1.y) / 6.0).clamp(min_y, max_y);
+    (point(c1x, c1y), point(c2x, c2y))
 }

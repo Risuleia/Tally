@@ -2,9 +2,10 @@ use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, ImageSource, IntoElement, MouseButton, MouseDownEvent, Pixels,
-    RenderImage, Rgba, ScrollEvent, ScrollHandle, SharedString, TextRun, Window, div, img, point,
-    prelude::*, px,
+    AnyElement, Bounds, Context, Hsla, ImageSource, IntoElement, MouseButton, MouseDownEvent,
+    PathBuilder, Pixels, Point, RenderImage, Rgba, ScrollEvent, ScrollHandle, SharedString,
+    TextRun, Window, canvas, div, fill, img, linear_color_stop, linear_gradient, point, prelude::*,
+    px, size,
 };
 
 use crate::state::Tally;
@@ -14,11 +15,15 @@ use crate::ui::components::icon::icon;
 use crate::ui::components::scrollbars::ScrollLayout;
 use crate::ui::motion::{self, Motion};
 use crate::ui::theme::{HeatLevel, Theme, heat_bg};
-use crate::win::sampler::ProcessStatus;
+use crate::util::catmull_rom_to_cubic;
+use crate::win::sampler::{PowerHistory, ProcessStatus, TREND_BUCKETS};
 
 pub const ROW_H: f32 = 28.0;
 const FALLBACK_ICON: &str = "icons/sdk.svg";
 const SORT_ARROW_ICON: &str = "icons/play_arrow.svg";
+const BOTTOM_PAD_MIN: f32 = 64.0;
+const FADE_H: f32 = 70.0;
+const FADE_RADIUS: f32 = 7.0;
 
 #[derive(Clone, Copy, Debug)]
 pub enum ScrollDrag {
@@ -100,6 +105,23 @@ pub struct TableViewportConfig<'a> {
     pub items: Vec<AnyElement>,
 }
 
+fn bottom_fade(bg: Rgba) -> AnyElement {
+    let base: Hsla = bg.into();
+    div()
+        .absolute()
+        .left(px(1.0))
+        .right(px(1.0))
+        .bottom(px(1.0))
+        .h(px(FADE_H))
+        .rounded_b(px(FADE_RADIUS))
+        .bg(linear_gradient(
+            180.0,
+            linear_color_stop(base.opacity(0.0), 0.0),
+            linear_color_stop(base, 1.0),
+        ))
+        .into_any_element()
+}
+
 pub fn table_viewport<FH>(
     cfg: TableViewportConfig<'_>,
     t: Theme,
@@ -123,6 +145,9 @@ where
     let scroll_x = scroll_state.x;
     let inner_w = scroll.inner_w;
     let max_scroll_x = scroll.max_scroll_x;
+    let effective_bottom_pad = bottom_pad.max(BOTTOM_PAD_MIN);
+    let max_scroll_y = f32::from(scroll_state.handle.max_offset().y).max(0.0);
+    let has_more_below = scroll_state.y() + 0.5 < max_scroll_y;
 
     div()
         .flex_1()
@@ -132,6 +157,7 @@ where
         .overflow_hidden()
         .child(
             div()
+                .id(("table-header", scroll_id.as_ptr() as usize))
                 .w_full()
                 .overflow_hidden()
                 .on_mouse_down(
@@ -190,11 +216,14 @@ where
                                     el.child(div().w_full().h(px(top_pad)).flex_shrink_0())
                                 })
                                 .children(items)
-                                .when(bottom_pad > 0.0, |el| {
-                                    el.child(div().w_full().h(px(bottom_pad)).flex_shrink_0())
+                                .when(effective_bottom_pad > 0.0, |el| {
+                                    el.child(
+                                        div().w_full().h(px(effective_bottom_pad)).flex_shrink_0(),
+                                    )
                                 }),
                         ),
                 )
+                .when(has_more_below, |el| el.child(bottom_fade(t.chrome)))
                 .children(scroll.v_bar)
                 .children(scroll.h_bar),
         )
@@ -210,8 +239,10 @@ pub fn ensure_min_col_widths<C: ColumnSpec, const N: usize>(
     let font_size = style.font_size.to_pixels(window.rem_size());
     let text_system = window.text_system();
 
-    const PAD_X: f32 = 24.0;
-    const EXTRA_PX: f32 = 12.0;
+    const PAD_X: f32 = 16.0;
+    const ARROW_GAP: f32 = 4.0;
+    const ARROW_W: f32 = 16.0;
+    const SLACK_PX: f32 = 4.0;
 
     for &col in C::ALL {
         if col.fixed_width().is_some() {
@@ -227,8 +258,11 @@ pub fn ensure_min_col_widths<C: ColumnSpec, const N: usize>(
             strikethrough: None,
         };
         let shaped = text_system.shape_line(label, font_size, &[run], None);
-        let min_w = (f32::from(shaped.width) + PAD_X + EXTRA_PX).ceil().max(col.min_width());
+        let min_w = (f32::from(shaped.width) + PAD_X + ARROW_GAP + ARROW_W + SLACK_PX)
+            .ceil()
+            .max(col.min_width());
         let idx = col.index();
+        cols.min_widths[idx] = min_w;
         if cols.widths[idx] < min_w {
             cols.widths[idx] = min_w;
         }
@@ -374,6 +408,140 @@ pub fn text_cell(
         .when(right_border, |el| el.border_r_1())
         .border_color(t.hairline)
         .child(div().flex_1().truncate().text_color(color).child(value))
+        .into_any_element()
+}
+
+pub fn power_trend_cell(
+    width: f32,
+    history: PowerHistory,
+    dot_color_override: Option<Rgba>,
+    left_border: bool,
+    right_border: bool,
+    t: Theme,
+) -> AnyElement {
+    const LOG_K: f32 = 15.0;
+    let log_denom = (1.0 + LOG_K).ln();
+    let shape = move |v: f32| -> f32 { (1.0 + LOG_K * v.clamp(0.0, 1.0)).ln() / log_denom };
+
+    let samples = history.ordered_samples();
+    let baseline = history.ordered_baseline();
+    let peak = samples.iter().chain(baseline.iter()).copied().fold(0.0f32, f32::max);
+    let is_flat = peak < 0.01;
+
+    let accent: Hsla = t.accent.into();
+    let stroke_color = if is_flat { accent.opacity(0.28) } else { accent };
+    let end_dot: Hsla = if is_flat {
+        Rgba { a: 0.35, ..t.text_muted }.into()
+    } else {
+        dot_color_override.unwrap_or(t.accent).into()
+    };
+    let base_dot: Hsla = Rgba { a: 0.35, ..t.text_muted }.into();
+
+    div()
+        .w(px(width))
+        .h_full()
+        .flex_shrink_0()
+        .px_2()
+        .flex()
+        .items_center()
+        .when(left_border, |el| el.border_l_1())
+        .when(right_border, |el| el.border_r_1())
+        .border_color(t.hairline)
+        .child(
+            canvas(
+                move |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let pad_y = px(3.0);
+                    let pad_r = px(3.0);
+                    let left = bounds.left();
+                    let right = bounds.right() - pad_r;
+                    let top = bounds.top() + pad_y;
+                    let bottom = bounds.bottom() - pad_y;
+                    let w = (right - left).max(px(1.0));
+                    let h = (bottom - top).max(px(1.0));
+                    let n = TREND_BUCKETS;
+                    let step = w / (n - 1) as f32;
+
+                    let map_pts = |arr: &[f32; TREND_BUCKETS]| -> Vec<Point<Pixels>> {
+                        arr.iter()
+                            .enumerate()
+                            .map(|(i, &v)| point(left + step * i as f32, bottom - h * shape(v)))
+                            .collect()
+                    };
+
+                    let pts = map_pts(&samples);
+                    let base = map_pts(&baseline);
+
+                    for seg in base.windows(2) {
+                        let dx = f32::from(seg[1].x - seg[0].x);
+                        let dy = f32::from(seg[1].y - seg[0].y);
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        let steps = (dist / 3.2).max(1.0) as usize;
+                        for s in 0..steps {
+                            let frac = s as f32 / steps as f32;
+                            let p = point(seg[0].x + px(dx * frac), seg[0].y + px(dy * frac));
+                            window.paint_quad(
+                                fill(Bounds::centered_at(p, size(px(1.4), px(1.4))), base_dot)
+                                    .corner_radii(px(99.0)),
+                            );
+                        }
+                    }
+
+                    if !is_flat {
+                        let mut area = PathBuilder::fill();
+                        area.move_to(pts[0]);
+                        for i in 0..(n - 1) {
+                            let (c1, c2) = catmull_rom_to_cubic(
+                                pts[i.saturating_sub(1)],
+                                pts[i],
+                                pts[i + 1],
+                                pts[(i + 2).min(n - 1)],
+                                top,
+                                bottom,
+                            );
+                            area.cubic_bezier_to(pts[i + 1], c1, c2);
+                        }
+                        area.line_to(point(pts[n - 1].x, bottom));
+                        area.line_to(point(pts[0].x, bottom));
+                        area.close();
+                        if let Ok(path) = area.build() {
+                            window.paint_path(
+                                path,
+                                linear_gradient(
+                                    0.0,
+                                    linear_color_stop(accent.opacity(0.22), 0.0),
+                                    linear_color_stop(accent.opacity(0.0), 1.0),
+                                ),
+                            );
+                        }
+                    }
+
+                    let mut line = PathBuilder::stroke(px(1.5));
+                    line.move_to(pts[0]);
+                    for i in 0..(n - 1) {
+                        let (c1, c2) = catmull_rom_to_cubic(
+                            pts[i.saturating_sub(1)],
+                            pts[i],
+                            pts[i + 1],
+                            pts[(i + 2).min(n - 1)],
+                            top,
+                            bottom,
+                        );
+                        line.cubic_bezier_to(pts[i + 1], c1, c2);
+                    }
+                    if let Ok(path) = line.build() {
+                        window.paint_path(path, stroke_color);
+                    }
+
+                    window.paint_quad(
+                        fill(Bounds::centered_at(pts[n - 1], size(px(4.5), px(4.5))), end_dot)
+                            .corner_radii(px(99.0)),
+                    );
+                },
+            )
+            .w_full()
+            .h(px(20.0)),
+        )
         .into_any_element()
 }
 

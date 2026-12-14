@@ -6,12 +6,12 @@ use crate::state::Tally;
 use crate::ui::components::{
     icon::icon,
     rows::{RowSelection, category_heading_cell, category_row, expandable_drawer, selectable_row},
-    table::{item_icon, metric_cell, status_cell},
+    table::{item_icon, metric_cell, power_trend_cell, status_cell},
 };
 use crate::ui::motion::{self, Motion};
-use crate::ui::theme::{HeatLevel, Theme};
+use crate::ui::theme::{HeatLevel, Theme, heat_bg};
 use crate::util::{fmt_bytes, fmt_net_bps};
-use crate::win::sampler::ProcessStatus;
+use crate::win::sampler::{PowerHistory, ProcessPort, ProcessStatus};
 
 use super::columns::ProcessColumn;
 use super::model::ListRow;
@@ -38,7 +38,19 @@ struct RowCellData {
     gpu_pct: f32,
     gpu_engine: String,
     power_usage: (HeatLevel, String),
-    power_trend: (HeatLevel, String),
+    power_history: PowerHistory,
+    port_label: String,
+}
+
+fn format_ports(ports: &[ProcessPort]) -> String {
+    let Some(first) = ports.first() else {
+        return String::new();
+    };
+    if ports.len() > 1 {
+        format!(":{} +{}", first.socket.local_port, ports.len() - 1)
+    } else {
+        format!(":{}", first.socket.local_port)
+    }
 }
 
 fn render_row_cells(
@@ -184,8 +196,16 @@ fn render_row_cells(
                 ProcessColumn::PowerUsage => {
                     metric_cell(w, data.power_usage.0, data.power_usage.1.clone(), left, last, t)
                 }
-                ProcessColumn::PowerTrend => {
-                    metric_cell(w, data.power_trend.0, data.power_trend.1.clone(), left, last, t)
+                ProcessColumn::PowerTrend => power_trend_cell(
+                    w,
+                    data.power_history,
+                    heat_bg(data.power_usage.0, t),
+                    left,
+                    last,
+                    t,
+                ),
+                ProcessColumn::Port => {
+                    metric_cell(w, HeatLevel::None, data.port_label.clone(), left, last, t)
                 }
             }
         })
@@ -241,15 +261,22 @@ pub fn build_row_element(
                 pid: (g.children.len() == 1)
                     .then(|| g.children[0].pid.to_string())
                     .unwrap_or_default(),
-                command_line: String::new(),
+                command_line: (g.children.len() == 1)
+                    .then(|| g.children[0].command_line.clone())
+                    .flatten()
+                    .unwrap_or_default(),
                 cpu_pct: g.cpu_pct,
                 memory_bytes: g.memory_bytes,
                 disk_bps: g.disk_bps,
                 net_bps: g.net_bps,
                 gpu_pct: g.gpu_pct,
-                gpu_engine: String::new(),
+                gpu_engine: (g.children.len() == 1)
+                    .then(|| g.children[0].gpu_engine.clone())
+                    .flatten()
+                    .unwrap_or_default(),
                 power_usage: (HeatLevel::power(g.power_usage), g.power_usage.label().to_owned()),
-                power_trend: (HeatLevel::power(g.power_trend), g.power_trend.label().to_owned()),
+                power_history: g.power_history,
+                port_label: format_ports(&g.ports),
             };
             let expand_t =
                 app.motion.get(expand_key, if expanded { 1.0 } else { 0.0 }).clamp(0.0, 1.0);
@@ -310,10 +337,8 @@ pub fn build_row_element(
                                 HeatLevel::power(c.power_usage),
                                 c.power_usage.label().to_owned(),
                             ),
-                            power_trend: (
-                                HeatLevel::power(c.power_trend),
-                                c.power_trend.label().to_owned(),
-                            ),
+                            power_history: c.power_history,
+                            port_label: format_ports(&c.ports),
                         },
                     )
                 })

@@ -37,16 +37,19 @@ pub trait ColumnSpec: Copy + Eq + 'static {
 pub struct TableColumns<C: ColumnSpec, const N: usize> {
     pub mask: u16,
     pub widths: [f32; N],
+    pub min_widths: [f32; N],
     pub resizing: Option<(C, f32, f32)>,
 }
 
 impl<C: ColumnSpec, const N: usize> TableColumns<C, N> {
     pub fn new(default_mask: u16) -> Self {
         let mut widths = [0.0; N];
+        let mut min_widths = [0.0; N];
         for &col in C::ALL {
             widths[col.index()] = col.fixed_width().unwrap_or_else(|| col.default_width());
+            min_widths[col.index()] = col.min_width();
         }
-        Self { mask: default_mask, widths, resizing: None }
+        Self { mask: default_mask, widths, min_widths, resizing: None }
     }
 
     #[inline]
@@ -74,8 +77,10 @@ impl<C: ColumnSpec, const N: usize> TableColumns<C, N> {
         let Some((col, start_x, start_w)) = self.resizing else {
             return false;
         };
-        let next = (start_w + (x - start_x)).max(col.min_width());
-        let slot = &mut self.widths[col.index()];
+        let idx = col.index();
+        let min_w = self.min_widths[idx].max(col.min_width());
+        let next = (start_w + (x - start_x)).max(min_w);
+        let slot = &mut self.widths[idx];
         if (*slot - next).abs() < 0.01 {
             return false;
         }
@@ -112,15 +117,6 @@ pub struct TableSort<S> {
 impl<S: Copy + Eq + ColumnSpec> TableSort<S> {
     pub const fn new(by: S, dir: SortDir) -> Self {
         Self { by, dir }
-    }
-
-    pub fn select(&mut self, next: S, default_dir: SortDir) {
-        if self.by == next {
-            self.dir = self.dir.toggle();
-        } else {
-            self.by = next;
-            self.dir = default_dir;
-        }
     }
 
     pub fn toggle(&mut self, col: S) -> SortDir {

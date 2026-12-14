@@ -4,11 +4,12 @@ use gpui::Context;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 use crate::sys::app_meta::MetaCache;
+use crate::types::ColumnSpec;
 use crate::ui::components::context_menu::ContextMenu;
 use crate::ui::motion::Motion;
-use crate::ui::pages::processes::{ProcessesState, build_groups};
+use crate::ui::pages::processes::{ProcessColumn, ProcessesState, build_groups};
 use crate::ui::theme::{Theme, ThemeMode, system_prefers_light};
-use crate::win::sampler::Sampler;
+use crate::win::sampler::{SampleColumns, Sampler};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -47,6 +48,20 @@ impl AsMut<Motion> for Tally {
     }
 }
 
+fn sample_columns_from_mask(mask: u16) -> SampleColumns {
+    let has = |col: ProcessColumn| (mask & col.bit()) != 0;
+    SampleColumns {
+        status: has(ProcessColumn::Status),
+        memory: has(ProcessColumn::Memory),
+        disk: has(ProcessColumn::Disk),
+        network: has(ProcessColumn::Network),
+        gpu: has(ProcessColumn::Gpu) || has(ProcessColumn::GpuEngine),
+        power: has(ProcessColumn::PowerUsage) || has(ProcessColumn::PowerTrend),
+        cmdline: has(ProcessColumn::CommandLine),
+        ports: has(ProcessColumn::Port),
+    }
+}
+
 impl Tally {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let exe_mb = std::env::current_exe()
@@ -55,6 +70,8 @@ impl Tally {
             .map(|m| m.len() as f32 / (1024.0 * 1024.0))
             .unwrap_or(0.0);
 
+        println!("{exe_mb}");
+
         let system_light = system_prefers_light();
         let total_ram_bytes = query_total_ram_bytes();
         let mut processes = ProcessesState::default();
@@ -62,7 +79,7 @@ impl Tally {
         let mut sampler = Sampler::new();
         let mut meta_cache = MetaCache::default();
         let mut initial = Vec::with_capacity(256);
-        sampler.sample_into(processes.table.cols.mask, &mut initial);
+        sampler.sample_into(sample_columns_from_mask(processes.table.cols.mask), &mut initial);
         let mut initial_groups = build_groups(&initial, &mut meta_cache);
         processes.apply_snapshot(&mut initial, &mut initial_groups);
 
@@ -96,7 +113,7 @@ impl Tally {
                     continue;
                 }
 
-                sampler.sample_into(mask, &mut buf);
+                sampler.sample_into(sample_columns_from_mask(mask), &mut buf);
                 let mut next_groups = build_groups(&buf, &mut meta_cache);
 
                 if this

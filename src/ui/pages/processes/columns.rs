@@ -5,7 +5,7 @@ use crate::types::{ColumnSpec, SortDir};
 use crate::ui::components::table::{self, sort_header_cell};
 use crate::ui::theme::Theme;
 
-pub const PROCESS_COLUMN_COUNT: usize = 13;
+pub const PROCESS_COLUMN_COUNT: usize = 14;
 
 #[repr(usize)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -23,6 +23,7 @@ pub enum ProcessColumn {
     GpuEngine = 10,
     PowerUsage = 11,
     PowerTrend = 12,
+    Port = 13,
 }
 
 impl ColumnSpec for ProcessColumn {
@@ -40,6 +41,7 @@ impl ColumnSpec for ProcessColumn {
         Self::GpuEngine,
         Self::PowerUsage,
         Self::PowerTrend,
+        Self::Port,
     ];
 
     const LOCKED: Self = Self::ProcessName;
@@ -63,6 +65,7 @@ impl ColumnSpec for ProcessColumn {
             Self::GpuEngine => "GPU engine",
             Self::PowerUsage => "Power usage",
             Self::PowerTrend => "Power usage trend",
+            Self::Port => "Port",
         }
     }
 
@@ -74,7 +77,7 @@ impl ColumnSpec for ProcessColumn {
             Self::ProcessName => 240.0,
             Self::CommandLine => 260.0,
             Self::Cpu | Self::Memory | Self::Gpu => 84.0,
-            Self::Disk | Self::Network => 96.0,
+            Self::Disk | Self::Network | Self::Port => 96.0,
             Self::GpuEngine => 130.0,
             Self::PowerUsage | Self::PowerTrend => 112.0,
         }
@@ -112,7 +115,9 @@ pub const DEFAULT_PROCESS_COL_MASK: u16 = (1 << ProcessColumn::Status as usize)
     | (1 << ProcessColumn::Cpu as usize)
     | (1 << ProcessColumn::Memory as usize)
     | (1 << ProcessColumn::Disk as usize)
-    | (1 << ProcessColumn::Network as usize);
+    | (1 << ProcessColumn::Network as usize)
+    | (1 << ProcessColumn::PowerTrend as usize)
+    | (1 << ProcessColumn::Port as usize);
 
 pub fn build_headers(
     app: &Tally,
@@ -136,6 +141,7 @@ pub fn build_headers(
                     | ProcessColumn::Disk
                     | ProcessColumn::Network
                     | ProcessColumn::Gpu
+                    | ProcessColumn::Port
             );
             let cell = sort_header_cell(
                 label,

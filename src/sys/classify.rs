@@ -29,7 +29,7 @@ use windows::{
 
 use crate::{
     ui::motion,
-    win::sampler::{PowerLevel, ProcessStatus},
+    win::sampler::{PowerHistory, PowerLevel, PowerTrend, PowerUsage, ProcessPort, ProcessStatus},
 };
 
 // PKEY_AppUserModel_ID: {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5
@@ -235,8 +235,11 @@ pub struct ProcessLeaf {
     pub gpu_engine: Option<String>,
     pub disk_bps: u64,
     pub net_bps: u64,
-    pub power_usage: PowerLevel,
-    pub power_trend: PowerLevel,
+    pub power_usage: PowerUsage,
+    pub power_trend: PowerTrend,
+    pub power_trend_score: f32,
+    pub power_history: PowerHistory,
+    pub ports: Vec<ProcessPort>,
 }
 
 pub struct ProcessGroup {
@@ -251,8 +254,11 @@ pub struct ProcessGroup {
     pub gpu_pct: f32,
     pub disk_bps: u64,
     pub net_bps: u64,
-    pub power_usage: PowerLevel,
-    pub power_trend: PowerLevel,
+    pub power_usage: PowerUsage,
+    pub power_trend: PowerTrend,
+    pub power_trend_score: f32,
+    pub power_history: PowerHistory,
+    pub ports: Vec<ProcessPort>,
     pub children: Vec<ProcessLeaf>,
 }
 
@@ -268,6 +274,7 @@ impl ProcessGroup {
                 c.pid.to_string().contains(&q)
                     || c.exe_name.to_ascii_lowercase().contains(&q)
                     || c.label.to_ascii_lowercase().contains(&q)
+                    || c.ports.iter().any(|p| p.socket.local_port.to_string().contains(&q))
             })
     }
 }
@@ -296,6 +303,9 @@ pub fn group_processes(items: Vec<(ProcessLeaf, String, ProcessCategory)>) -> Ve
             net_bps: 0,
             power_usage: PowerLevel::VeryLow,
             power_trend: PowerLevel::VeryLow,
+            power_trend_score: 0.0,
+            power_history: PowerHistory::default(),
+            ports: Vec::new(),
             children: Vec::new(),
         });
 
@@ -304,6 +314,10 @@ pub fn group_processes(items: Vec<(ProcessLeaf, String, ProcessCategory)>) -> Ve
         }
         if entry.publisher.is_none() {
             entry.publisher = leaf.publisher.clone();
+        }
+        if leaf.power_trend_score >= entry.power_trend_score {
+            entry.power_trend_score = leaf.power_trend_score;
+            entry.power_history = leaf.power_history;
         }
         entry.cpu_pct += leaf.cpu_pct;
         entry.memory_bytes += leaf.memory_bytes;
@@ -325,6 +339,22 @@ pub fn group_processes(items: Vec<(ProcessLeaf, String, ProcessCategory)>) -> Ve
         } else {
             ProcessStatus::Running
         };
+
+        for child in &group.children {
+            for p in &child.ports {
+                if let Some(existing) = group.ports.iter_mut().find(|g| {
+                    g.socket.local_port == p.socket.local_port && g.socket.proto == p.socket.proto
+                }) {
+                    existing.socket.listening |= p.socket.listening;
+                    existing.bps += p.bps;
+                } else {
+                    group.ports.push(p.clone());
+                }
+            }
+        }
+        group
+            .ports
+            .sort_by_key(|p| (!p.socket.listening, p.socket.local_port, p.socket.proto as u8));
     }
 
     by_key.into_values().collect()
