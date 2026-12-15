@@ -47,7 +47,7 @@ impl Render for Tally {
         let body = match self.page {
             Page::Processes => processes::render(self, t, window, cx).into_any_element(),
             Page::Performance => performance::render().into_any_element(),
-            Page::Startup => startup::render().into_any_element(),
+            Page::Startup => startup::render(self, t, window, cx).into_any_element(),
         };
 
         let menu_overlay = self.context_menu.take().map(|menu| {

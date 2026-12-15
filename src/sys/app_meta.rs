@@ -88,11 +88,17 @@ impl MetaCache {
                 .or(ver.file_description)
                 .unwrap_or_else(|| fallback_exe.to_owned());
 
+            let publisher = ver.company_name.or_else(|| {
+                (aumid.is_some() && !image_path.is_empty())
+                    .then(|| read_packaged_publisher(image_path))
+                    .flatten()
+            });
+
             let icon = shell_meta.and_then(|(_, img)| img).or_else(|| {
                 (!image_path.is_empty()).then(|| extract_icon_image(image_path, 32))?
             });
 
-            AppMeta { display_name, publisher: ver.company_name, icon }
+            AppMeta { display_name, publisher, icon }
         };
 
         self.entries.insert(key, meta.clone());
@@ -373,6 +379,39 @@ unsafe fn hicon_to_render_image(hicon: HICON, size_px: u32) -> Option<Arc<Render
 
     let img = image::RgbaImage::from_raw(size_px, size_px, bgra)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(img)])))
+}
+
+fn read_packaged_publisher(install_path: &str) -> Option<String> {
+    let manifest = Path::new(install_path).join("AppxManifest.xml");
+    let xml = std::fs::read_to_string(&manifest).ok()?;
+    let start = xml.find("<PublisherDisplayName>")? + "<PublisherDisplayName>".len();
+    let end = xml[start..].find("</PublisherDisplayName>")? + start;
+    let raw = xml[start..end].trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if raw.starts_with("ms-resource:") {
+        let pkg_full_name = Path::new(install_path).file_name()?.to_str()?;
+        let res_path = raw.trim_start_matches("ms-resource:");
+        let indirect = if res_path.starts_with("//") {
+            format!("@{{{pkg_full_name}?ms-resource:{res_path}}}")
+        } else {
+            format!("@{{{pkg_full_name}?ms-resource://{res_path}}}")
+        };
+        load_indirect_string(&indirect)
+    } else {
+        Some(raw.to_owned())
+    }
+}
+
+fn load_indirect_string(source: &str) -> Option<String> {
+    use windows::Win32::UI::Shell::SHLoadIndirectString;
+    let src_w = to_wide(source);
+    let mut out = [0u16; 512];
+    unsafe { SHLoadIndirectString(PCWSTR(src_w.as_ptr()), &mut out, None).ok()? };
+    let end = out.iter().position(|&c| c == 0).unwrap_or(out.len());
+    let s = String::from_utf16_lossy(&out[..end]).trim().to_owned();
+    (!s.is_empty()).then_some(s)
 }
 
 pub fn file_name_from_path(path: &str, fallback: &str) -> String {

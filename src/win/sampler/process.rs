@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
 
@@ -101,7 +100,7 @@ impl ProcessStatus {
     pub const fn icon(self) -> Option<&'static str> {
         match self {
             Self::Running => None,
-            Self::Efficiency => Some("icons/energy_savings.svg"),
+            Self::Efficiency => Some("icons/energy_savings_leaf.svg"),
             Self::Suspended => Some("icons/snowflake.svg"),
         }
     }

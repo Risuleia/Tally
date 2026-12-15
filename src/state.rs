@@ -8,8 +8,12 @@ use crate::types::ColumnSpec;
 use crate::ui::components::context_menu::ContextMenu;
 use crate::ui::motion::Motion;
 use crate::ui::pages::processes::{ProcessColumn, ProcessesState, build_groups};
+use crate::ui::pages::startup::{StartupState, build_items};
 use crate::ui::theme::{Theme, ThemeMode, system_prefers_light};
-use crate::win::sampler::{SampleColumns, Sampler};
+use crate::win::{
+    sampler::{SampleColumns, Sampler},
+    startup::collect_startup_entries,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -36,6 +40,7 @@ pub struct Tally {
     pub measured_rem_px: f32,
     pub paused: bool,
     pub processes: ProcessesState,
+    pub startup: StartupState,
     pub context_menu: Option<ContextMenu>,
     pub exe_mb: f32,
     pub motion: Motion,
@@ -75,23 +80,30 @@ impl Tally {
         let system_light = system_prefers_light();
         let total_ram_bytes = query_total_ram_bytes();
         let mut processes = ProcessesState::default();
+        let mut startup = StartupState::default();
 
         let mut sampler = Sampler::new();
         let mut meta_cache = MetaCache::default();
         let mut initial = Vec::with_capacity(256);
         sampler.sample_into(sample_columns_from_mask(processes.table.cols.mask), &mut initial);
         let mut initial_groups = build_groups(&initial, &mut meta_cache);
+
+        let raw_startup = collect_startup_entries();
+        let mut initial_startup = build_items(&raw_startup, &initial, &mut meta_cache);
+
         processes.apply_snapshot(&mut initial, &mut initial_groups);
+        startup.apply_snapshot(&mut initial_startup);
 
         cx.spawn(async move |this, cx| {
             let mut buf = Vec::with_capacity(256);
+            let mut last_page = Page::Processes;
             loop {
                 cx.background_executor().timer(Duration::from_millis(1000)).await;
 
                 let state = this.update(cx, |app, _| {
-                    (app.paused, app.processes.table.cols.mask, app.theme_mode)
+                    (app.paused, app.page, app.processes.table.cols.mask, app.theme_mode)
                 });
-                let Ok((paused, mask, theme_mode)) = state else {
+                let Ok((paused, page, mask, theme_mode)) = state else {
                     break;
                 };
 
@@ -101,7 +113,10 @@ impl Tally {
                     None
                 };
 
-                if paused {
+                let entered_startup = page == Page::Startup && last_page != Page::Startup;
+                last_page = page;
+
+                if paused && !entered_startup {
                     if let Some(is_light) = light_now {
                         let _ = this.update(cx, |app, cx| {
                             if app.system_light != is_light {
@@ -113,15 +128,31 @@ impl Tally {
                     continue;
                 }
 
-                sampler.sample_into(sample_columns_from_mask(mask), &mut buf);
-                let mut next_groups = build_groups(&buf, &mut meta_cache);
+                if !paused {
+                    sampler.sample_into(sample_columns_from_mask(mask), &mut buf);
+                }
+                let mut next_groups = (!paused).then(|| build_groups(&buf, &mut meta_cache));
+
+                let mut next_startup = entered_startup.then(|| {
+                    let entries = collect_startup_entries();
+                    build_items(&entries, &buf, &mut meta_cache)
+                });
 
                 if this
                     .update(cx, |app, cx| {
                         if let Some(is_light) = light_now {
                             app.system_light = is_light;
                         }
-                        app.processes.apply_snapshot(&mut buf, &mut next_groups);
+                        if let Some(groups) = &mut next_groups {
+                            app.processes.apply_snapshot(&mut buf, groups);
+                            app.startup.sync_running(&app.processes.samples);
+                        }
+                        if let Some(items) = &mut next_startup {
+                            app.startup.apply_snapshot(items);
+                            if paused {
+                                app.startup.sync_running(&app.processes.samples);
+                            }
+                        }
                         cx.notify();
                     })
                     .is_err()
@@ -140,6 +171,7 @@ impl Tally {
             measured_rem_px: 0.0,
             paused: false,
             processes,
+            startup,
             context_menu: None,
             exe_mb,
             motion: Motion::default(),

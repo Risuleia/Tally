@@ -3,7 +3,7 @@ use gpui::{Context, Window};
 use crate::state::Tally;
 use crate::ui::components::toolbar::{ActionDef, notch_width as toolbar_notch_width};
 use crate::ui::motion;
-use crate::win::actions::{
+use crate::win::actions::processes::{
     ActionAvailability, PrimaryAction, TargetProcess, can_efficiency, can_end, can_suspend,
     end_processes, evaluate_targets, restart_explorer, set_efficiency_mode, set_suspended,
 };
@@ -14,7 +14,7 @@ use super::state::SelectedTarget;
 const PROC_ACTIONS_END: [ActionDef; 3] = [
     ActionDef {
         label: "End Task",
-        icon_path: "icons/block.svg",
+        icon_path: "icons/do_not_disturb.svg",
         motion_key: motion::key("proc_action", 0),
     },
     ActionDef {
@@ -24,7 +24,7 @@ const PROC_ACTIONS_END: [ActionDef; 3] = [
     },
     ActionDef {
         label: "Efficiency Mode",
-        icon_path: "icons/energy_savings.svg",
+        icon_path: "icons/energy_savings_leaf.svg",
         motion_key: motion::key("proc_action", 2),
     },
 ];
@@ -43,7 +43,7 @@ const PROC_ACTIONS_RESTART: [ActionDef; 3] = [
     },
     ActionDef {
         label: "Efficiency Mode",
-        icon_path: "icons/energy_savings.svg",
+        icon_path: "icons/energy_savings_leaf.svg",
         motion_key: motion::key("proc_action", 2),
     },
 ];
