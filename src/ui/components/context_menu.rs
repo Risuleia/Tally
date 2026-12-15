@@ -178,6 +178,7 @@ pub fn context_menu_overlay(
         .child(
             div()
                 .id("ctx-panel")
+                .occlude()
                 .absolute()
                 .left(px(x))
                 .top(px(y))

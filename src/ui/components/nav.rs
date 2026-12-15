@@ -48,6 +48,7 @@ where
 
     div().absolute().bottom(px(20.0)).left_0().right_0().flex().justify_center().child(
         div()
+            .occlude()
             .h(px(44.0))
             .px(px(6.0))
             .flex()
