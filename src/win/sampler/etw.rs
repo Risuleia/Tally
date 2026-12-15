@@ -1,6 +1,4 @@
 use std::collections::HashMap;
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt;
 use std::ptr;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -17,6 +15,8 @@ use windows::Win32::System::Threading::{
     GetProcessIdOfThread, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
 };
 use windows::core::{PCWSTR, PWSTR};
+
+use crate::util::to_wide;
 
 const SESSION_NAME: &str = "TallyKernelSampler";
 
@@ -100,7 +100,7 @@ impl EtwSession {
     }
 
     fn start(&mut self) {
-        let name_w = to_wide_null(SESSION_NAME);
+        let name_w = to_wide(SESSION_NAME);
         let mut props_buf = build_properties_buf(&name_w);
         let props_ptr = props_buf.as_mut_ptr().cast::<EVENT_TRACE_PROPERTIES>();
 
@@ -142,7 +142,7 @@ impl EtwSession {
     }
 
     fn stop(&mut self) {
-        let name_w = to_wide_null(SESSION_NAME);
+        let name_w = to_wide(SESSION_NAME);
         stop_session(self.session_handle, &name_w);
         if let Some(join) = self.worker.take() {
             let _ = join.join();
@@ -201,7 +201,7 @@ fn stop_session(handle: CONTROLTRACE_HANDLE, name_w: &[u16]) {
 }
 
 fn run_consumer(totals: Arc<Mutex<EtwTotals>>) {
-    let mut name_w = to_wide_null(SESSION_NAME);
+    let mut name_w = to_wide(SESSION_NAME);
     let ctx = Box::into_raw(Box::new(TraceContext { totals }));
 
     let mut logfile = EVENT_TRACE_LOGFILEW::default();
@@ -286,10 +286,6 @@ fn resolve_pid_from_tid(tid: u32) -> u32 {
         let _ = CloseHandle(handle);
     }
     pid
-}
-
-fn to_wide_null(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

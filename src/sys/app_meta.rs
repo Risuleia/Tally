@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ffi::OsStr, os::windows::ffi::OsStrExt, path::Path, sync::Arc};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 use gpui::RenderImage;
 use windows::{
@@ -26,6 +26,8 @@ use windows::{
     },
     core::{Interface, PCWSTR, PWSTR},
 };
+
+use crate::util::to_wide;
 
 #[derive(Clone)]
 pub struct AppMeta {
@@ -130,7 +132,7 @@ fn resolve_apps_folder_meta(
 ) -> Option<(Option<String>, Option<Arc<RenderImage>>)> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let parsing = to_wide_null(&format!(r"shell:AppsFolder\{aumid}"));
+        let parsing = to_wide(&format!(r"shell:AppsFolder\{aumid}"));
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(parsing.as_ptr()), None).ok()?;
 
         let display_name = item
@@ -194,13 +196,9 @@ struct VersionStrings {
     company_name: Option<String>,
 }
 
-fn to_wide_null(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
-}
-
 fn read_version_strings(path: &str) -> VersionStrings {
     let empty = VersionStrings { file_description: None, company_name: None };
-    let wide = to_wide_null(path);
+    let wide = to_wide(path);
 
     unsafe {
         let mut handle = 0u32;
@@ -216,7 +214,7 @@ fn read_version_strings(path: &str) -> VersionStrings {
             return empty;
         }
 
-        let trans_query = to_wide_null(r"\VarFileInfo\Translation");
+        let trans_query = to_wide(r"\VarFileInfo\Translation");
         let mut trans_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
         let mut trans_len = 0u32;
 
@@ -245,7 +243,7 @@ fn read_version_strings(path: &str) -> VersionStrings {
 }
 
 unsafe fn query_string(buf: &[u8], sub_block: &str) -> Option<String> {
-    let sub_wide = to_wide_null(sub_block);
+    let sub_wide = to_wide(sub_block);
     let mut val_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
     let mut val_len = 0u32;
     unsafe {
@@ -270,7 +268,7 @@ unsafe fn query_string(buf: &[u8], sub_block: &str) -> Option<String> {
 }
 
 fn extract_icon_image(path: &str, size_px: u32) -> Option<Arc<RenderImage>> {
-    let wide = to_wide_null(path);
+    let wide = to_wide(path);
     unsafe {
         let mut large = HICON::default();
         let mut small = HICON::default();

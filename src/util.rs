@@ -1,3 +1,5 @@
+use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
+
 use gpui::{Pixels, Point, point};
 
 pub fn fmt_bytes(bytes: u64) -> String {
@@ -29,6 +31,10 @@ pub fn fmt_net_bps(bytes_per_sec: u64) -> String {
     } else {
         "0 Mbps".to_owned()
     }
+}
+
+pub fn to_wide(s: &str) -> Vec<u16> {
+    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
 pub fn catmull_rom_to_cubic(
